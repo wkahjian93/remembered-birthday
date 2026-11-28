@@ -1,6 +1,7 @@
 // Remembered team server. Serves the app from ../docs (the whole site sits behind Cloudflare Access email login)
 // and calls OpenAI with the team key, with daily limits per agent.
-// Secrets (never stored in this repo): OPENAI_API_KEY, ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAIL.
+// Secrets (never stored in this repo): OPENAI_API_KEY, ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAIL, LOGIN_KEY.
+// Agents sign in with REDEFINE Login (phone + email + PIN, the same on every REDEFINE app); LOGIN_API is in wrangler.toml.
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -23,6 +24,8 @@ export default {
       fresh.headers.set('Cache-Control', 'no-cache');
       return fresh;
     }
+    if (url.pathname === '/api/rlsignin' && request.method === 'POST') return await rlSignIn(request, env);
+    if (url.pathname === '/api/rlsignout' && request.method === 'POST') return await rlSignOut(request, env);
     const email = await agentEmail(request, env);
     if (!email) return fail(401, 'Sign in with your approved email to use team AI.');
     try {
@@ -84,6 +87,8 @@ const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').p
 async function agentEmail(request, env) {
   const host = new URL(request.url).hostname;
   if (env.DEV_EMAIL && (host === 'localhost' || host === '127.0.0.1')) return env.DEV_EMAIL.toLowerCase(); // local testing only
+  const auth = request.headers.get('Authorization') || '';
+  if (/^Bearer rs1\./.test(auth)) return await rlSessionEmail(env, auth.slice(7).trim());   // REDEFINE Login session
   const team = env.ACCESS_TEAM_DOMAIN, aud = env.ACCESS_AUD;
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
   if (!team || !aud || !token) return null;
@@ -102,6 +107,60 @@ async function agentEmail(request, env) {
   } catch {
     return null;
   }
+}
+/* ---------- REDEFINE Login: the same phone + email + PIN on every REDEFINE app ----------
+   The page signs in with the login service and sends its token here once (/api/rlsignin). This server asks the
+   login service who it is and gives the phone its own session, kept only as a hash in KV and filed under the
+   agent's email, so cloud sync, pop-ups and daily limits stay exactly where they were. Every call checks the
+   login's agent list (read-only key, cached 10 minutes): terminated or deleted = refused, restored = works again.
+   If the list cannot be read, nobody is refused. */
+const sha256hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function rlSignIn(request, env) {
+  if (!env.LOGIN_API) return fail(503, 'Sign-in is not set up yet.');
+  let body = {}; try { body = await request.json(); } catch {}
+  const token = String(body.rltoken || '').slice(0, 200);
+  let ag = null;
+  if (token) {
+    try {
+      const r = await fetch(env.LOGIN_API + '/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+      const j = await r.json(); if (r.ok && j.ok && j.agent) ag = j.agent;
+    } catch {}
+  }
+  if (!ag || !ag.id || !ag.email) return fail(401, 'login_failed');
+  const email = String(ag.email).trim().toLowerCase();
+  const sess = 'rs1.' + [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
+  await env.USAGE.put('rs:' + await sha256hex(sess), JSON.stringify({ a: String(ag.id), e: email, n: String(ag.name || ''), t: today() }));
+  await env.USAGE.put('rl:aid:' + email, String(ag.id));   // lets the hourly pop-ups skip a terminated agent
+  return json({ ok: true, session: sess, email, name: String(ag.name || '') });
+}
+async function rlSignOut(request, env) {
+  const auth = request.headers.get('Authorization') || '';
+  if (/^Bearer rs1\./.test(auth)) await env.USAGE.delete('rs:' + await sha256hex(auth.slice(7).trim()));
+  return json({ ok: true });
+}
+async function rlList(env) {   // [{id, s}] (s = status), or null when not set up or unreachable
+  const hit = await env.USAGE.get('rl:list', 'json'); if (hit) return hit;
+  if (!env.LOGIN_API || !env.LOGIN_KEY) return null;
+  try {
+    const r = await fetch(env.LOGIN_API + '/svc/agents', { headers: { 'x-service-key': env.LOGIN_KEY } });
+    if (!r.ok) return null;
+    const j = await r.json(); if (!j.ok || !Array.isArray(j.agents)) return null;
+    const slim = j.agents.map(a => ({ id: String(a.id), s: a.status }));
+    await env.USAGE.put('rl:list', JSON.stringify(slim), { expirationTtl: 600 });
+    return slim;
+  } catch { return null; }
+}
+async function loginActive(env, aid) {   // false only when the login's list says terminated or deleted
+  const list = await rlList(env);
+  if (!list || !list.length) return true;
+  const a = list.find(x => x.id === String(aid));
+  return !!a && a.s === 'active';
+}
+async function rlSessionEmail(env, sess) {
+  if (!/^rs1\.[0-9a-f]{40}$/.test(sess)) return null;
+  const rec = await env.USAGE.get('rs:' + await sha256hex(sess), 'json');
+  if (!rec || !rec.e) return null;
+  return (await loginActive(env, rec.a)) ? rec.e : null;
 }
 const isOwner = (env, email) => !!env.OWNER_EMAIL && env.OWNER_EMAIL.trim().toLowerCase() === email;
 
@@ -295,6 +354,7 @@ async function hourlyReminders(env) {
     for (const k of page.keys) {
       const p = await env.USAGE.get(k.name, 'json'); if (!p || !p.tokens || !p.tokens.length) continue;
       const email = k.name.slice(2); p.sent = p.sent || {};
+      const aid = await env.USAGE.get('rl:aid:' + email); if (aid && !(await loginActive(env, aid))) continue;   // terminated at REDEFINE Login: no more pop-ups
       let changed = false;
       if (hour === (p.hour || 9) && p.sent.daily !== today) {
         const occ = occasionText(p.rem);

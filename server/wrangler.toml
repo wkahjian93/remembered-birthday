@@ -1,6 +1,6 @@
 # Remembered team server: the app (../docs) plus team AI, behind Cloudflare Access.
 # Secrets are set with `wrangler secret put`, never stored here:
-#   OPENAI_API_KEY, ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAIL
+#   OPENAI_API_KEY, ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAIL, LOGIN_KEY (REDEFINE Login read-only key)
 name = "remembered"
 main = "src/worker.js"
 compatibility_date = "2026-08-01"
@@ -12,6 +12,8 @@ run_worker_first = ["/api/*"]
 
 # Daily limits (reset at midnight Malaysia time). Change a number and redeploy.
 [vars]
+# REDEFINE Login: agents sign in with phone + email + PIN (the same on every REDEFINE app)
+LOGIN_API = "https://redefine-login.dwz-rooms-server.workers.dev"
 IMAGE_MODEL = "gpt-image-2"
 TEXT_MODEL = "gpt-5-mini"
 IMAGE_QUALITY = "medium"

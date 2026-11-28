@@ -188,6 +188,53 @@ video { width: 100%; max-width: 100%; aspect-ratio: 4 / 5; border-radius: 14px; 
 details summary { cursor: pointer; font-weight: 700; }
 code { font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
 </style>
+<script src="rl-team.js"></script>
+<script>
+/* REDEFINE Login: the same phone + email + PIN on every REDEFINE app (Cloudflare's email code is no longer needed).
+   This phone keeps its own session for the team server; every call to the app's own api/... carries it.
+   The session is filed under the agent's email, so cloud sync, pop-ups and daily limits stay where they were. */
+(function () {
+  var LOGIN = 'https://redefine-login.dwz-rooms-server.workers.dev', KEY = 'crm.rlsession';
+  var get = function () { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  var set = function (v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} };
+  var raw = window.fetch.bind(window);
+  var urlOf = function (u) { return typeof u === 'string' ? u : (u && u.url) || ''; };
+  var mine = function (u) { u = urlOf(u); return /^(\.\/)?api\//.test(u) || u.indexOf(location.origin + '/api/') === 0; };   // only this app's own server, never OpenAI
+  window.fetch = function (url, opts) {
+    if (!mine(url)) return raw(url, opts);
+    var s = get(); opts = Object.assign({}, opts || {});
+    if (s) { var h = new Headers(opts.headers || {}); h.set('Authorization', 'Bearer ' + s); opts.headers = h; }
+    return raw(url, opts).then(function (r) {
+      if (r.status === 401 && !/api\/rlsign/.test(urlOf(url))) { set(''); ask(); }   // signed out or removed: ask to sign in again
+      return r;
+    });
+  };
+  var asking = null;
+  function ask() {
+    if (asking || !window.RLTeam) return asking;
+    if (!document.body) { document.addEventListener('DOMContentLoaded', ask); return null; }   // the page is still loading
+    asking = window.RLTeam.signIn({loginApi: LOGIN, appName: 'Customer Relationship App', noOld: true, exchange: function (token) {
+      return raw('api/rlsignin', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rltoken: token})})
+        .then(function (r) { return r.json(); }).then(function (j) { return j.session ? {code: j.session, name: j.name} : {error: j.error || 'login_failed'}; }, function () { return {error: 'offline'}; });
+    }}).then(function (r) { asking = null; if (r.session) { set(r.session.code); location.reload(); } });
+    return asking;
+  }
+  window.CRMLogin = {
+    signedIn: function () { return !!get(); },
+    signOut: function () {
+      var s = get();
+      if (s) raw('api/rlsignout', {method: 'POST', headers: {Authorization: 'Bearer ' + s}, keepalive: true}).catch(function () {});
+      if (window.RLTeam) window.RLTeam.signOut(null, null, LOGIN);
+      set(''); location.reload();
+    }
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!get()) ask();
+    var b = document.getElementById('rlSignOutBtn');
+    if (b) { b.hidden = !get(); b.onclick = function () { if (window.confirm('Sign out of this phone? Your clients stay saved on the team server. 确定在这部手机登出？')) window.CRMLogin.signOut(); }; }
+  });
+})();
+</script>
 </head>
 <body>
 
@@ -315,6 +362,7 @@ code { font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border
         <label class="btn small" for="importFile">Restore from backup</label>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
+      <button class="btn small" type="button" id="rlSignOutBtn" style="justify-self:start" hidden>Sign out of this phone 登出</button>
     </details>
   </section>
 
