@@ -1,6 +1,6 @@
 {
   "name": "Customer Relationship App",
-  "short_name": "Customer App",
+  "short_name": "Clients",
   "description": "Birthday, policy anniversary and Chinese New Year posters with personal messages customers reply to.",
   "start_url": "./",
   "scope": "./",
