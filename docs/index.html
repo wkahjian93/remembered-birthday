@@ -188,6 +188,102 @@ audio { width: 100%; }
 video { width: 100%; max-width: 100%; aspect-ratio: 4 / 5; border-radius: 14px; background: #000; }
 details summary { cursor: pointer; font-weight: 700; }
 code { font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+
+/* ===================== iPhone feel: depth + motion =====================
+   A motion and depth layer only: colours, fonts and layout are unchanged; posters and canvases are not touched.
+   One easing family like iOS: --ease (quick out, soft landing) and --spring (tiny overshoot).
+   3D comes from layered shadows (a tight contact shadow + a soft far one) and a thin top highlight.
+   No glass blur: the header and tab bar sit outside the scrolling area here, so nothing ever slides under them.
+   routine.js adds its own styles later in <head>, so a few rules below are written a little more specific to win.
+   Script: "iPhone feel: motion" next to show() (tab fade, pill, pop-up close + swipe down). */
+:root { --ease: cubic-bezier(.32,.72,0,1); --spring: cubic-bezier(.34,1.36,.64,1);
+  --sh1: 0 1px 1px rgba(40,16,40,.04), 0 2px 6px rgba(40,16,40,.05), 0 10px 24px -8px rgba(40,16,40,.10);
+  --sh2: 0 2px 4px rgba(40,16,40,.06), 0 12px 32px -6px rgba(40,16,40,.18);
+  --hi: inset 0 1px 0 rgba(255,255,255,.7); }
+@media (prefers-color-scheme: dark) { :root {
+  --sh1: 0 1px 1px rgba(0,0,0,.35), 0 8px 22px -8px rgba(0,0,0,.55);
+  --sh2: 0 2px 4px rgba(0,0,0,.4), 0 14px 36px -6px rgba(0,0,0,.65);
+  --hi: inset 0 1px 0 rgba(255,255,255,.06); } }
+
+/* surfaces float */
+.panel, .cust, .pick { box-shadow: var(--hi), var(--sh1); }
+.stat, .gprog, .review-row { box-shadow: var(--hi), 0 1px 2px rgba(40,16,40,.05); }
+.modal, .sheet { box-shadow: var(--hi), 0 24px 60px -12px rgba(20,8,20,.45); }
+header.top { box-shadow: 0 6px 18px -12px rgba(40,10,40,.35); }
+nav.tabs { box-shadow: 0 -8px 24px -14px rgba(0,0,0,.25); }
+nav.tabs button svg { transition: transform .35s var(--spring); }
+nav.tabs button[aria-selected="true"] svg { transform: translateY(-1px) scale(1.08); }
+
+/* buttons: a light top edge so they look pressable; the main actions are raised and glossy */
+.btn { box-shadow: var(--hi), 0 1px 2px rgba(40,16,40,.06); }
+.btn.ghost, .btn.danger, .btn:disabled, .btn.pri-missing { box-shadow: none; }
+.btn.primary { background-image: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 2px 4px color-mix(in srgb, var(--accent) 25%, transparent), 0 8px 18px -8px color-mix(in srgb, var(--accent) 55%, transparent); }
+.btn.primary.big { background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, #fff) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 88%, #000) 100%);
+  box-shadow: inset 0 1.5px 0 rgba(255,255,255,.4), inset 0 -3px 6px rgba(0,0,0,.12), 0 3px 6px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 28px -8px color-mix(in srgb, var(--accent) 50%, transparent); }
+.chipset button.on, .seg input:checked + label { box-shadow: 0 3px 8px -4px color-mix(in srgb, var(--accent) 60%, transparent); }
+
+/* segmented switch (Coming up / All clients, Today / All): the pill slides between the two sides (script segPills) */
+.re-tabs { position: relative; box-shadow: inset 0 1px 2px rgba(40,16,40,.08); }
+.re-tabs button { position: relative; z-index: 1; transition: color .25s var(--ease), transform .2s var(--ease); }
+.re-tabs .seg-pill { position: absolute; left: 0; top: 0; z-index: 0; border-radius: 9px; background: var(--surface); pointer-events: none;
+  box-shadow: 0 3px 8px rgba(40,16,40,.12), 0 1px 1px rgba(40,16,40,.06), var(--hi);
+  transition: transform .42s var(--ease), width .42s var(--ease), height .42s var(--ease); will-change: transform; }
+.re-tabs.pilled button.on { background: none; box-shadow: none; }
+
+/* press feedback: everything tappable sinks a little and springs back */
+.btn, .cbtn, .chipset button, .seg label, .re-tabs button, .seg-g button, .starbtn, .gprog, .plist-row .mini, .bulkbar button, .hist-row button, .notice-btn, nav.tabs button {
+  transition: transform .35s var(--spring), opacity .2s, box-shadow .25s var(--ease), background-color .2s, color .2s, border-color .2s; }
+.btn:active:not(:disabled), .cbtn:active, .chipset button:active, .seg label:active, .seg-g button:active, .starbtn:active, .gprog:active,
+.plist-row .mini:active, .bulkbar button:active, .hist-row button:active { transform: scale(.95); transition-duration: .08s; }
+.re-tabs button:active { transform: scale(.94); transition-duration: .08s; }
+.notice-btn:active { transform: scale(.98); transition-duration: .1s; }
+nav.tabs button:active svg { transform: scale(.85); transition-duration: .08s; }
+.cname { transition: opacity .2s; }
+.cname:active { opacity: .55; transition-duration: .05s; }
+
+/* pop-up boxes: spring up from the bottom, the page behind dims in; a copy slides down on close (script);
+   boxes that close when you tap outside get a grabber and can be swiped down on a phone */
+.modal-back, .sheet-back { animation: scrimin .32s var(--ease); }
+.modal-back > .modal, .sheet-back > .sheet { position: relative; animation: sheetin .5s var(--ease); }
+.modal.dragging, .sheet.dragging { animation: none; transition: none; }
+.modal.snap, .sheet.snap { transition: transform .45s var(--ease); }
+@keyframes scrimin { from { background-color: rgba(20,8,20,0); } }
+@keyframes sheetin { from { transform: translate3d(0, calc(100% + 32px), 0); } }
+.modal-back.ui-ghost, .sheet-back.ui-ghost { z-index: 19; pointer-events: none; animation: scrimout .3s var(--ease) forwards; }
+.ui-ghost > .modal, .ui-ghost > .sheet { animation: sheetout .32s var(--ease) forwards; }
+@keyframes scrimout { to { background-color: rgba(20,8,20,0); } }
+@keyframes sheetout { to { transform: translate3d(0, calc(100% + 32px), 0); } }
+@media (max-width: 759px) {
+  .modal.can-swipe::before, .sheet.can-swipe::before { content: ""; position: absolute; top: 6px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent); }
+}
+/* toast pops up */
+.toast:not([hidden]) { animation: toastin .4s var(--spring); }
+@keyframes toastin { from { opacity: 0; transform: translate(-50%, 12px) scale(.96); } }
+/* first panels of a tab rise in (only when opened from the tab bar) */
+.rise { animation: rise .45s var(--ease) both; }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
+
+/* tab changes cross-fade (View Transitions; browsers without it switch instantly). Header and tab bar stay still. */
+header.top { view-transition-name: topbar; }
+nav.tabs { view-transition-name: tabbar; }
+main { view-transition-name: page; }
+::view-transition-group(*) { animation-duration: .42s; animation-timing-function: var(--ease); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+html[data-nav=fade]::view-transition-old(page) { animation: .2s ease-out both vt-fade-out; }
+html[data-nav=fade]::view-transition-new(page) { animation: .28s var(--ease) both vt-fade-in; }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; transform: scale(.985); } }
+
+@media print {
+  .panel, .cust, .pick, .stat, .gprog, .review-row, .modal, .sheet, header.top, nav.tabs, .btn, .chipset button, .seg label, .re-tabs, .seg-pill { box-shadow: none !important; background-image: none !important; }
+  .rise, .modal-back, .sheet-back, .modal, .sheet, .toast { animation: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner), *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
 </style>
 <script src="rl-team.js"></script>
 <script>
@@ -756,7 +852,103 @@ function show(view) {
   updateRoutineCount();
   $('main').scrollTo(0, 0);
 }
-document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => show(b.dataset.view));
+/* ---------- iPhone feel: motion (styles at the end of the <style> block, "iPhone feel: depth + motion") ---------- */
+const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+// tab bar: the page cross-fades (View Transitions); the header and tab bar stay still. Other callers of show() still switch instantly.
+function withMotion(fn) {
+  if (!document.startViewTransition || reducedMotion() || document.hidden) return fn();
+  const de = document.documentElement; de.dataset.nav = 'fade';
+  try {
+    const vt = document.startViewTransition(fn);
+    vt.ready.catch(() => {}); vt.updateCallbackDone.catch(() => {});
+    vt.finished.then(() => { if (de.dataset.nav === 'fade') delete de.dataset.nav; }, () => { delete de.dataset.nav; });
+  } catch { delete de.dataset.nav; fn(); }
+}
+// the first panels of a tab rise in, 30 ms apart (only when a tab is opened from the bar; never the poster or a video)
+function riseIn() {
+  if (reducedMotion()) return;
+  [...document.querySelectorAll('main > section:not([hidden]) > .panel, main > section:not([hidden]) > .cust')].filter(el => !el.querySelector('canvas, video')).slice(0, 8).forEach((el, i) => {
+    el.style.animationDelay = (i * 30) + 'ms'; el.classList.add('rise');
+    el.addEventListener('animationend', () => { el.classList.remove('rise'); el.style.animationDelay = ''; }, { once: true });
+  });
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
+  if (b.getAttribute('aria-selected') === 'true') return show(b.dataset.view);
+  withMotion(() => { show(b.dataset.view); segPills(); riseIn(); });
+});
+// segmented switches (Coming up / All clients, Today / All): a pill slides behind the chosen side
+let SEGX = {};
+function segPills() {
+  document.querySelectorAll('.re-tabs').forEach((seg, i) => {
+    const on = seg.querySelector(':scope > button.on');
+    let pill = seg.querySelector(':scope > .seg-pill');
+    const key = i + ':' + (seg.id || (seg.closest('section') || {}).id || '');
+    if (!on) { if (pill) pill.remove(); seg.classList.remove('pilled'); return; }
+    const box = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+    if (!box.w) return;
+    const fresh = !pill;
+    if (fresh) { pill = document.createElement('i'); pill.className = 'seg-pill'; seg.insertBefore(pill, seg.firstChild); seg.classList.add('pilled'); }
+    const last = SEGX[key], place = (b, anim) => { pill.style.transition = anim ? '' : 'none'; pill.style.width = b.w + 'px'; pill.style.height = b.h + 'px'; pill.style.transform = `translate3d(${b.x}px,${b.y}px,0)`; };
+    if (fresh && last && (last.x !== box.x || last.y !== box.y) && !reducedMotion()) { place(last, false); pill.offsetWidth; place(box, true); }
+    else place(box, !fresh);
+    SEGX[key] = box;
+  });
+}
+addEventListener('resize', () => { SEGX = {}; document.querySelectorAll('.seg-pill').forEach(p => p.remove()); segPills(); });
+document.addEventListener('click', () => requestAnimationFrame(segPills));
+/* pop-up boxes (.modal-back / .sheet-back): CSS springs them up when they appear. When any code removes one,
+   a copy slides down on its own layer for 0.35 s, so nothing in the app's open/close code had to change.
+   Boxes that close when you tap outside get a grabber and can be swiped down on a phone (the swipe does exactly what that tap does). */
+const BACKS = '.modal-back, .sheet-back';
+new MutationObserver(list => list.forEach(m => {
+  m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.matches(BACKS) && !n.classList.contains('ui-ghost') && n.onclick && n.firstElementChild) n.firstElementChild.classList.add('can-swipe'); });
+  if (reducedMotion()) return;
+  m.removedNodes.forEach(n => {
+    if (n.nodeType !== 1 || !n.matches(BACKS) || n.classList.contains('ui-ghost') || !n.firstElementChild) return;
+    const box = n.firstElementChild, g = n.cloneNode(true), top = box.scrollTop;
+    g.classList.add('ui-ghost'); g.setAttribute('aria-hidden', 'true');
+    g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    if (g.firstElementChild) g.firstElementChild.classList.remove('dragging', 'snap');
+    document.body.appendChild(g); if (g.firstElementChild) g.firstElementChild.scrollTop = top;
+    setTimeout(() => g.remove(), 360);
+  });
+})).observe(document.body, { childList: true });
+let SW = null;
+document.addEventListener('touchstart', ev => {
+  SW = null;
+  const box = ev.target.closest && ev.target.closest('.modal-back > .can-swipe, .sheet-back > .can-swipe');
+  if (!box || box.parentNode.classList.contains('ui-ghost') || ev.touches.length > 1 || innerWidth >= 760) return;
+  if (ev.target.closest('input, textarea, select, .chipset, .seg, [data-noswipe]') || box.scrollTop > 0) return;
+  SW = { box, back: box.parentNode, y: ev.touches[0].clientY, x: ev.touches[0].clientX, t: Date.now(), dy: 0, on: false };
+}, { passive: true });
+document.addEventListener('touchmove', ev => {
+  if (!SW) return;
+  const dy = ev.touches[0].clientY - SW.y, dx = ev.touches[0].clientX - SW.x;
+  if (!SW.on) {
+    if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+    if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || SW.box.scrollTop > 0) { SW = null; return; }
+    SW.on = true; SW.box.classList.remove('snap'); SW.box.classList.add('dragging');
+  }
+  if (ev.cancelable) ev.preventDefault();
+  SW.dy = Math.max(0, dy); if (SW.box.classList.contains('dirty')) SW.dy = Math.pow(SW.dy, .75);   // something typed: it stretches but won't close
+  SW.box.style.transform = `translate3d(0,${SW.dy}px,0)`;
+  SW.back.style.transition = 'none'; SW.back.style.backgroundColor = `rgba(20,8,20,${(.55 * Math.max(.15, 1 - SW.dy / (SW.box.offsetHeight || 600))).toFixed(3)})`;
+}, { passive: false });
+function sheetSwipeEnd() {
+  if (!SW) return; const w = SW; SW = null; if (!w.on) return;
+  const v = w.dy / Math.max(1, Date.now() - w.t), box = w.box, back = w.back;
+  box.classList.remove('dragging');
+  if (!box.classList.contains('dirty') && (w.dy > Math.min(140, box.offsetHeight * .3) || (v > .5 && w.dy > 30))) {
+    back.click();   // the same as tapping outside the box (Cancel for questions, close for the rest)
+    if (!back.isConnected) return;
+  }
+  back.style.transition = 'background-color .3s'; back.style.backgroundColor = '';
+  box.classList.add('snap'); box.style.transform = '';
+  setTimeout(() => { box.classList.remove('snap'); back.style.transition = ''; }, 460);
+}
+document.addEventListener('input', ev => { const box = ev.target.closest && ev.target.closest('.modal-back > .modal, .sheet-back > .sheet'); if (box && /INPUT|TEXTAREA/.test(ev.target.tagName) && ev.target.type !== 'checkbox' && ev.target.type !== 'radio') box.classList.add('dirty'); });
+document.addEventListener('touchend', sheetSwipeEnd); document.addEventListener('touchcancel', sheetSwipeEnd);
+document.addEventListener('touchstart', () => {}, { passive: true });   // lets iPhone show :active (the press-down look)
 
 /* ---------- customers ---------- */
 // has this occasion already been wished or skipped for that year? ('sent', 'skipped' or '')

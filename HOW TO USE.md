@@ -192,6 +192,7 @@ Open the **定联** tab. The red number on it is how many prospects are due. **S
 
 ## Good to know
 
+- **Feel:** buttons press down when tapped, tabs fade, and pop-up boxes slide up; a box that closes when you tap outside can also be swiped down. Phones set to Reduce Motion get no animation.
 - **Privacy:** on the team link your contacts and Me details sync through the REDEFINE team server under your email (only you see them); the OpenAI key stays on the device. Nickname, birthday, priorities and your photo are sent to OpenAI only when you tap Create. PDF, Excel, CSV and paste imports are read on the phone. Use **Backup & restore** monthly, because clearing browser data erases the list.
 - **Cost:** you pay OpenAI per image and per message. Check current prices on OpenAI's pricing page. Medium quality is the sweet spot.
 - **Models:** default is `gpt-image-2` for images and `gpt-5-mini` for writing. You can change both in **Me** if OpenAI renames them.
